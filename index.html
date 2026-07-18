@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ナンバー クロス パズル</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  .cell-input {
+    width: 52px; height: 52px;
+    font-size: 1.4rem; font-weight: bold;
+    text-align: center;
+    border: 2px solid #6366f1;
+    border-radius: 8px;
+    background: #f8faff;
+    outline: none;
+    transition: all 0.2s;
+  }
+  .cell-input:focus { background: #e0e7ff; border-color: #4f46e5; box-shadow: 0 0 0 3px #a5b4fc; }
+  .cell-input.correct { background: #d1fae5; border-color: #10b981; color: #065f46; }
+  .cell-input.wrong { background: #fee2e2; border-color: #ef4444; color: #991b1b; }
+  .cell-op { width: 36px; height: 52px; display: flex; align-items: center; justify-content: center; font-size: 1.3rem; font-weight: bold; color: #4f46e5; }
+  .cell-eq { width: 36px; height: 52px; display: flex; align-items: center; justify-content: center; font-size: 1.3rem; font-weight: bold; color: #7c3aed; }
+  .cell-res { width: 52px; height: 52px; display: flex; align-items: center; justify-content: center; font-size: 1.4rem; font-weight: bold; color: #1e1b4b; background: #e0e7ff; border-radius: 8px; }
+  .cell-empty { width: 52px; height: 52px; }
+  .cell-empty-op { width: 36px; height: 52px; }
+  @keyframes celebrate { 0%,100%{transform:scale(1)} 50%{transform:scale(1.05)} }
+  .celebrate { animation: celebrate 0.5s ease 3; }
+  @keyframes hint-pulse { 0%,100%{background:#fef9c3} 50%{background:#fde047} }
+  .hint-flash { animation: hint-pulse 0.6s ease 2; }
+</style>
+</head>
+<body class="min-h-screen bg-gradient-to-br from-indigo-50 via-purple-50 to-blue-50 flex flex-col items-center p-4">
+
+<div class="w-full max-w-lg">
+  <div class="text-center mb-6">
+    <h1 class="text-3xl font-bold text-indigo-800 mb-1">ナンバー クロス パズル</h1>
+    <p class="text-indigo-500 text-sm">縦横の計算式が成立するよう空欄に数字を入れよう</p>
+  </div>
+
+  <!-- Stats bar -->
+  <div class="flex justify-between items-center bg-white rounded-xl shadow px-4 py-2 mb-4">
+    <div class="text-center">
+      <div class="text-xs text-gray-400">タイム</div>
+      <div id="timer" class="text-xl font-mono font-bold text-indigo-700">0:00</div>
+    </div>
+    <div class="text-center">
+      <div class="text-xs text-gray-400">ベスト</div>
+      <div id="best-time" class="text-xl font-mono font-bold text-purple-600">--:--</div>
+    </div>
+    <div class="text-center">
+      <div class="text-xs text-gray-400">ヒント</div>
+      <div id="hint-count" class="text-xl font-bold text-amber-600">3</div>
+    </div>
+    <div class="text-center">
+      <div class="text-xs text-gray-400">クリア</div>
+      <div id="clear-count" class="text-xl font-bold text-green-600">0</div>
+    </div>
+  </div>
+
+  <!-- Puzzle grid -->
+  <div class="bg-white rounded-2xl shadow-lg p-6 mb-4">
+    <div id="puzzle-grid" class="flex flex-col items-center gap-2" role="grid" aria-label="ナンバークロスパズルグリッド"></div>
+    <div id="success-msg" class="hidden text-center mt-4 text-green-600 font-bold text-lg celebrate">🎉 クリア！ おめでとうございます！</div>
+  </div>
+
+  <!-- Buttons -->
+  <div class="flex gap-3 flex-wrap justify-center">
+    <button onclick="generatePuzzle()" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-5 py-2.5 rounded-xl shadow transition" aria-label="新しいパズルを生成">
+      🔀 新しいパズル
+    </button>
+    <button onclick="useHint()" id="hint-btn" class="bg-amber-400 hover:bg-amber-500 text-white font-bold px-5 py-2.5 rounded-xl shadow transition" aria-label="ヒントを使う">
+      💡 ヒント
+    </button>
+    <button onclick="checkAll()" class="bg-green-500 hover:bg-green-600 text-white font-bold px-5 py-2.5 rounded-xl shadow transition" aria-label="答えをチェック">
+      ✅ チェック
+    </button>
+    <button onclick="resetPuzzle()" class="bg-gray-400 hover:bg-gray-500 text-white font-bold px-5 py-2.5 rounded-xl shadow transition" aria-label="リセット">
+      🔄 リセット
+    </button>
+  </div>
+
+  <!-- Difficulty select -->
+  <div class="mt-4 flex justify-center gap-2">
+    <span class="text-sm text-gray-500 self-center">難易度：</span>
+    <button onclick="setDifficulty(1)" id="diff-1" class="px-3 py-1 rounded-lg text-sm font-bold bg-green-100 text-green-700 border-2 border-green-400" aria-pressed="true">やさしい</button>
+    <button onclick="setDifficulty(2)" id="diff-2" class="px-3 py-1 rounded-lg text-sm font-bold bg-yellow-100 text-yellow-700 border border-yellow-300" aria-pressed="false">ふつう</button>
+    <button onclick="setDifficulty(3)" id="diff-3" class="px-3 py-1 rounded-lg text-sm font-bold bg-red-100 text-red-700 border border-red-300" aria-pressed="false">むずかしい</button>
+  </div>
+</div>
+
+<script>
+// Puzzle state
+let puzzle = null;
+let solution = null;
+let hintsLeft = 3;
+let difficulty = 1;
+let timerInterval = null;
+let timerSec = 0;
+let started = false;
+let cleared = false;
+
+const STORAGE_KEY = 'number-cross-puzzle';
+
+function loadStorage() {
+  try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {}; } catch { return {}; }
+}
+function saveStorage(data) {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch {}
+}
+
+function setDifficulty(d) {
+  difficulty = d;
+  [1,2,3].forEach(i => {
+    const btn = document.getElementById(`diff-${i}`);
+    btn.setAttribute('aria-pressed', i === d ? 'true' : 'false');
+    btn.className = i === d
+      ? `px-3 py-1 rounded-lg text-sm font-bold border-2 ${i===1?'bg-green-200 text-green-800 border-green-500':i===2?'bg-yellow-200 text-yellow-800 border-yellow-500':'bg-red-200 text-red-800 border-red-500'}`
+      : `px-3 py-1 rounded-lg text-sm font-bold border ${i===1?'bg-green-100 text-green-700 border-green-300':i===2?'bg-yellow-100 text-yellow-700 border-yellow-300':'bg-red-100 text-red-700 border-red-300'}`;
+  });
+  generatePuzzle();
+}
+
+// Generate a valid cross number puzzle
+// Layout: 3 rows, 3 cols of equations
+// Row equation: A op B = C
+// Col equation: A op D = E
+function generatePuzzle() {
+  clearInterval(timerInterval);
+  timerSec = 0;
+  started = false;
+  cleared = false;
+  hintsLeft = 3;
+  document.getElementById('hint-count').textContent = '3';
+  document.getElementById('success-msg').classList.add('hidden');
+  updateTimer();
+
+  let tries = 0;
+  while (tries < 200) {
+    tries++;
+    const p = tryGenerate();
+    if (p) { puzzle = p; renderPuzzle(); return; }
+  }
+  // fallback
+  puzzle = getFallback();
+  renderPuzzle();
+}
+
+function randInt(min, max) { return min + Math.floor(Math.random() * (max - min + 1)); }
+
+function tryGenerate() {
+  // We have a 3x3 grid of numbers (positions [0..2][0..2])
+  // Row 0: n[0][0] OP1 n[0][1] = n[0][2]
+  // Row 1: n[1][0] OP2 n[1][1] = n[1][2]
+  // Row 2: n[2][0] OP3 n[2][1] = n[2][2]
+  // Col 0: n[0][0] OP4 n[1][0] = n[2][0]
+  // Col 1: n[0][1] OP5 n[1][1] = n[2][1]
+  // Col 2: n[0][2] OP6 n[1][2] = n[2][2]
+
+  const ops = difficulty === 1 ? ['+', '-'] : difficulty === 2 ? ['+', '-', '×'] : ['+', '-', '×', '÷'];
+  const rowOps = [ops[randInt(0,ops.length-1)], ops[randInt(0,ops.length-1)], ops[randInt(0,ops.length-1)]];
+  const colOps = [ops[randInt(0,ops.length-1)], ops[randInt(0,ops.length-1)], ops[randInt(0,ops.length-1)]];
+
+  // Pick n[0][0], n[0][1], n[1][0], n[1][1] freely (1-9)
+  const n = [[0,0,0],[0,0,0],[0,0,0]];
+  n[0][0] = randInt(1,9); n[0][1] = randInt(1,9);
+  n[1][0] = randInt(1,9); n[1][1] = randInt(1,9);
+
+  // Compute row 0 result
+  const r0 = applyOp(n[0][0], rowOps[0], n[0][1]);
+  if (!validResult(r0)) return null;
+  n[0][2] = r0;
+
+  // Compute row 1 result
+  const r1 = applyOp(n[1][0], rowOps[1], n[1][1]);
+  if (!validResult(r1)) return null;
+  n[1][2] = r1;
+
+  // Compute col 0 result
+  const c0 = applyOp(n[0][0], colOps[0], n[1][0]);
+  if (!validResult(c0)) return null;
+  n[2][0] = c0;
+
+  // Compute col 1 result
+  const c1 = applyOp(n[0][1], colOps[1], n[1][1]);
+  if (!validResult(c1)) return null;
+  n[2][1] = c1;
+
+  // Compute col 2 result
+  const c2 = applyOp(n[0][2], colOps[2], n[1][2]);
+  if (!validResult(c2)) return null;
+  n[2][2] = c2;
+
+  // Verify row 2
+  const r2 = applyOp(n[2][0], rowOps[2], n[2][1]);
+  if (r2 !== n[2][2]) return null;
+
+  // All must be in 1-99 range
+  for (let r=0;r<3;r++) for (let c=0;c<3;c++) if (!validResult(n[r][c])) return null;
+
+  // Determine blanks based on difficulty
+  const allPositions = [[0,0],[0,1],[1,0],[1,1],[0,2],[1,2],[2,0],[2,1],[2,2]];
+  const blankCount = difficulty === 1 ? 4 : difficulty === 2 ? 6 : 8;
+  const blanks = shuffle(allPositions).slice(0, blankCount);
+
+  return { n, rowOps, colOps, blanks };
+}
+
+function applyOp(a, op, b) {
+  if (op==='+') return a+b;
+  if (op==='-') return a-b;
+  if (op==='×') return a*b;
+  if (op==='÷') return b!==0 && a%b===0 ? a/b : NaN;
+  return NaN;
+}
+
+function validResult(v) {
+  return Number.isInteger(v) && v >= 1 && v <= 99;
+}
+
+function shuffle(arr) {
+  const a = [...arr];
+  for (let i=a.length-1;i>0;i--) { const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; }
+  return a;
+}
+
+function getFallback() {
+  return {
+    n: [[3,2,5],[1,4,5],[4,6,10]],
+    rowOps: ['+','+','+'],
+    colOps: ['+','×','+'],
+    blanks: [[0,0],[0,1],[1,0],[1,1]]
+  };
+}
+
+function isBlank(r, c) {
+  return puzzle.blanks.some(([br,bc]) => br===r && bc===c);
+}
+
+function renderPuzzle() {
+  solution = puzzle.n;
+  const grid = document.getElementById('puzzle-grid');
+  grid.innerHTML = '';
+
+  // Row 0: n00 OP1 n01 = n02
+  // Between rows: colOps
+  // Row 1: n10 OP2 n11 = n12
+  // Between rows: = = =
+  // Row 2: n20 OP3 n21 = n22
+
+  // 5 visual rows: row0, colop-row, row1, eq-row, row2
+  const colOps = puzzle.colOps;
+  const rowOps = puzzle.rowOps;
+
+  function makeNumberCell(r, c) {
+    if (isBlank(r, c)) {
+      const inp = document.createElement('input');
+      inp.type = 'number'; inp.min = '1'; inp.max = '99';
+      inp.className = 'cell-input';
+      inp.setAttribute('aria-label', `行${r+1} 列${c+1} 入力セル`);
+      inp.dataset.r = r; inp.dataset.c = c;
+      inp.oninput = () => { inp.classList.remove('correct','wrong'); if (!started) startTimer(); };
+      inp.onchange = () => checkAuto();
+      return inp;
+    } else {
+      const div = document.createElement('div');
+      div.className = 'cell-res';
+      div.textContent = puzzle.n[r][c];
+      div.setAttribute('aria-label', `行${r+1} 列${c+1} 値${puzzle.n[r][c]}`);
+      return div;
+    }
+  }
+
+  function makeRow(r) {
+    const rowDiv = document.createElement('div');
+    rowDiv.className = 'flex items-center gap-1';
+    rowDiv.setAttribute('role', 'row');
+    // n[r][0] OP n[r][1] = n[r][2]
+    rowDiv.appendChild(makeNumberCell(r,0));
+    const op = document.createElement('div');
+    op.className = 'cell-op'; op.textContent = rowOps[r];
+    rowDiv.appendChild(op);
+    rowDiv.appendChild(makeNumberCell(r,1));
+    const eq = document.createElement('div');
+    eq.className = 'cell-eq'; eq.textContent = '=';
+    rowDiv.appendChild(eq);
+    rowDiv.appendChild(makeNumberCell(r,2));
+    return rowDiv;
+  }
+
+  function makeColOpRow() {
+    const rowDiv = document.createElement('div');
+    rowDiv.className = 'flex items-center gap-1';
+    // col0 op, (space for op), col1 op, (space for eq), col2 op
+    [0,1,2].forEach((c,i) => {
+      if (i>0) {
+        // spacers for row operators and eq
+        const sp1 = document.createElement('div'); sp1.className = 'cell-empty-op'; rowDiv.appendChild(sp1);
+      }
+      const op = document.createElement('div');
+      op.className = 'cell-op'; op.textContent = colOps[c];
+      op.setAttribute('aria-label', `列${c+1} 演算子 ${colOps[c]}`);
+      rowDiv.appendChild(op);
+    });
+    return rowDiv;
+  }
+
+  function makeEqRow() {
+    const rowDiv = document.createElement('div');
+    rowDiv.className = 'flex items-center gap-1';
+    [0,1,2].forEach((c,i) => {
+      if (i>0) {
+        const sp1 = document.createElement('div'); sp1.className = 'cell-empty-op'; rowDiv.appendChild(sp1);
+      }
+      const eq = document.createElement('div');
+      eq.className = 'cell-eq'; eq.textContent = '=';
+      rowDiv.appendChild(eq);
+    });
+    return rowDiv;
+  }
+
+  grid.appendChild(makeRow(0));
+  grid.appendChild(makeColOpRow());
+  grid.appendChild(makeRow(1));
+  grid.appendChild(makeEqRow());
+  grid.appendChild(makeRow(2));
+}
+
+function getInputs() {
+  return document.querySelectorAll('.cell-input');
+}
+
+function getUserValues() {
+  const vals = {};
+  getInputs().forEach(inp => {
+    const r = +inp.dataset.r, c = +inp.dataset.c;
+    vals[`${r},${c}`] = parseInt(inp.value) || null;
+  });
+  return vals;
+}
+
+function checkAuto() {
+  // Check if all filled
+  const inputs = getInputs();
+  const allFilled = [...inputs].every(inp => inp.value !== '');
+  if (allFilled) checkAll();
+}
+
+function checkAll() {
+  const inputs = getInputs();
+  let allCorrect = true;
+  inputs.forEach(inp => {
+    const r = +inp.dataset.r, c = +inp.dataset.c;
+    const val = parseInt(inp.value);
+    if (val === solution[r][c]) {
+      inp.classList.remove('wrong'); inp.classList.add('correct');
+    } else {
+      inp.classList.remove('correct'); inp.classList.add('wrong');
+      allCorrect = false;
+    }
+  });
+  if (allCorrect && !cleared) {
+    cleared = true;
+    clearInterval(timerInterval);
+    const msg = document.getElementById('success-msg');
+    msg.classList.remove('hidden');
+    msg.classList.add('celebrate');
+    // Save best time
+    const storage = loadStorage();
+    const key = `best_${difficulty}`;
+    if (!storage[key] || timerSec < storage[key]) {
+      storage[key] = timerSec;
+    }
+    storage.clears = (storage.clears || 0) + 1;
+    saveStorage(storage);
+    document.getElementById('best-time').textContent = formatTime(storage[key]);
+    document.getElementById('clear-count').textContent = storage.clears;
+  }
+}
+
+function useHint() {
+  if (hintsLeft <= 0 || cleared) return;
+  const inputs = [...getInputs()];
+  const empty = inputs.filter(inp => inp.value === '' || inp.classList.contains('wrong'));
+  if (empty.length === 0) return;
+  const target = empty[Math.floor(Math.random() * empty.length)];
+  const r = +target.dataset.r, c = +target.dataset.c;
+  target.value = solution[r][c];
+  target.classList.add('correct','hint-flash');
+  target.readOnly = true;
+  hintsLeft--;
+  document.getElementById('hint-count').textContent = hintsLeft;
+  if (!started) startTimer();
+  checkAuto();
+}
+
+function resetPuzzle() {
+  clearInterval(timerInterval);
+  timerSec = 0; started = false; cleared = false;
+  updateTimer();
+  document.getElementById('success-msg').classList.add('hidden');
+  getInputs().forEach(inp => {
+    inp.value = ''; inp.classList.remove('correct','wrong'); inp.readOnly = false;
+  });
+  hintsLeft = 3; document.getElementById('hint-count').textContent = '3';
+}
+
+function startTimer() {
+  started = true;
+  clearInterval(timerInterval);
+  timerInterval = setInterval(() => { timerSec++; updateTimer(); }, 1000);
+}
+
+function updateTimer() {
+  document.getElementById('timer').textContent = formatTime(timerSec);
+}
+
+function formatTime(s) {
+  const m = Math.floor(s/60);
+  return `${m}:${String(s%60).padStart(2,'0')}`;
+}
+
+// Init
+function init() {
+  const storage = loadStorage();
+  document.getElementById('clear-count').textContent = storage.clears || 0;
+  const best = storage[`best_${difficulty}`];
+  document.getElementById('best-time').textContent = best ? formatTime(best) : '--:--';
+  generatePuzzle();
+}
+
+init();
+</script>
+</body>
+</html>
